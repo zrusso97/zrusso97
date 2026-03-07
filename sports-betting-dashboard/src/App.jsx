@@ -31,7 +31,7 @@ function App() {
       }
     } catch (err) {
       console.error('Failed to fetch events:', err)
-      setError('Failed to load today\'s events. Please check your connection and try again.')
+      setError(`Failed to load today's events: ${err.message}. Open browser console for details.`)
     } finally {
       setLoading(false)
     }
