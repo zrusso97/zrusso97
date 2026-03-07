@@ -1,8 +1,9 @@
 // Fetches real sporting events from ESPN's public API and odds from The Odds API
-// Uses Vite dev proxy to avoid CORS issues
 
-const ESPN_BASE = '/espn-api/apis/site/v2/sports'
-const ODDS_API_BASE = '/odds-api/v4'
+const ESPN_DIRECT = 'https://site.api.espn.com/apis/site/v2/sports'
+const ESPN_PROXY = '/espn-api/apis/site/v2/sports'
+const ODDS_DIRECT = 'https://api.the-odds-api.com/v4'
+const ODDS_PROXY = '/odds-api/v4'
 
 function getTodayDateParam() {
   const today = new Date()
@@ -21,7 +22,6 @@ const ESPN_SPORTS = [
   { key: 'Soccer', path: 'soccer/usa.1' },
 ]
 
-// Sport keys for The Odds API
 const ODDS_SPORT_KEYS = {
   NBA: 'basketball_nba',
   NHL: 'icehockey_nhl',
@@ -29,6 +29,21 @@ const ODDS_SPORT_KEYS = {
   NFL: 'americanfootball_nfl',
   Soccer: 'soccer_usa_mls',
   'College Basketball': 'basketball_ncaab',
+}
+
+// Try fetching with direct URL first, then proxy fallback
+async function fetchWithFallback(directUrl, proxyUrl) {
+  // Try direct first
+  try {
+    const res = await fetch(directUrl)
+    if (res.ok) return res
+  } catch (e) {
+    console.log(`Direct fetch failed (${directUrl}), trying proxy...`)
+  }
+  // Try proxy
+  const res = await fetch(proxyUrl)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res
 }
 
 function formatGameTime(dateStr) {
@@ -78,42 +93,41 @@ function parseESPNEvent(event, sport) {
   }
 }
 
-export async function fetchESPNGames() {
+export async function fetchESPNGames(onStatus) {
   const allGames = []
   const dateParam = getTodayDateParam()
   const errors = []
+  const sportResults = []
 
-  const fetches = ESPN_SPORTS.map(async ({ key: sport, path }) => {
+  for (const { key: sport, path } of ESPN_SPORTS) {
     try {
-      const url = `${ESPN_BASE}/${path}/scoreboard?dates=${dateParam}`
-      console.log(`Fetching ${sport}: ${url}`)
-      const response = await fetch(url)
+      onStatus?.(`Checking ${sport}...`)
+      const directUrl = `${ESPN_DIRECT}/${path}/scoreboard?dates=${dateParam}`
+      const proxyUrl = `${ESPN_PROXY}/${path}/scoreboard?dates=${dateParam}`
 
-      if (!response.ok) {
-        console.warn(`${sport} API returned ${response.status}`)
-        return []
-      }
-
+      const response = await fetchWithFallback(directUrl, proxyUrl)
       const data = await response.json()
       const events = data.events || []
-      console.log(`${sport}: found ${events.length} events`)
 
-      return events
+      const parsed = events
         .map(event => parseESPNEvent(event, sport))
         .filter(Boolean)
+
+      sportResults.push(`${sport}: ${parsed.length} games`)
+      allGames.push(...parsed)
     } catch (err) {
-      const msg = `Failed to fetch ${sport}: ${err.message}`
+      const msg = `${sport}: ${err.message}`
       console.error(msg)
       errors.push(msg)
-      return []
+      sportResults.push(`${sport}: FAILED - ${err.message}`)
     }
-  })
+  }
 
-  const results = await Promise.all(fetches)
-  results.forEach(games => allGames.push(...games))
+  console.log('ESPN Results:', sportResults.join(', '))
+  onStatus?.(`Found ${allGames.length} total games`)
 
-  if (allGames.length === 0 && errors.length > 0) {
-    throw new Error(`API errors: ${errors.join('; ')}`)
+  if (allGames.length === 0 && errors.length === ESPN_SPORTS.length) {
+    throw new Error(`All API calls failed. Errors: ${errors.join('; ')}`)
   }
 
   return allGames
@@ -126,17 +140,11 @@ export async function fetchOdds(apiKey) {
 
   const fetches = Object.entries(ODDS_SPORT_KEYS).map(async ([sport, sportKey]) => {
     try {
-      const url = `${ODDS_API_BASE}/sports/${sportKey}/odds/?apiKey=${apiKey}&regions=us&markets=spreads,h2h,totals&oddsFormat=american`
-      console.log(`Fetching odds for ${sport}`)
-      const response = await fetch(url)
+      const directUrl = `${ODDS_DIRECT}/sports/${sportKey}/odds/?apiKey=${apiKey}&regions=us&markets=spreads,h2h,totals&oddsFormat=american`
+      const proxyUrl = `${ODDS_PROXY}/sports/${sportKey}/odds/?apiKey=${apiKey}&regions=us&markets=spreads,h2h,totals&oddsFormat=american`
 
-      if (!response.ok) {
-        console.warn(`Odds API for ${sport} returned ${response.status}`)
-        return
-      }
-
+      const response = await fetchWithFallback(directUrl, proxyUrl)
       const data = await response.json()
-      console.log(`${sport} odds: found ${data.length} events`)
 
       for (const game of data) {
         const key = `${game.home_team}|${game.away_team}`.toLowerCase()
@@ -156,7 +164,7 @@ export async function fetchOdds(apiKey) {
         }
       }
     } catch (err) {
-      console.warn(`Failed to fetch odds for ${sport}:`, err.message)
+      console.warn(`Odds API ${sport}: ${err.message}`)
     }
   })
 
@@ -170,15 +178,12 @@ export function matchOdds(espnGame, oddsMap) {
   const homeNorm = espnGame.homeTeam.toLowerCase()
   const awayNorm = espnGame.awayTeam.toLowerCase()
 
-  // Try exact match
   const exactKey = `${homeNorm}|${awayNorm}`
   if (oddsMap[exactKey]) return oddsMap[exactKey]
 
-  // Try partial/fuzzy match
   for (const [key, odds] of Object.entries(oddsMap)) {
     const [home, away] = key.split('|')
 
-    // Full name contains
     if (
       (home.includes(homeNorm) || homeNorm.includes(home)) &&
       (away.includes(awayNorm) || awayNorm.includes(away))
@@ -186,7 +191,6 @@ export function matchOdds(espnGame, oddsMap) {
       return odds
     }
 
-    // Last word match (e.g., "Celtics" matches "Boston Celtics")
     const homeLastWord = homeNorm.split(' ').pop()
     const awayLastWord = awayNorm.split(' ').pop()
     if (

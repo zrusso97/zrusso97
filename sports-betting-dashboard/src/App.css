@@ -934,3 +934,9 @@
 .team-label {
   font-weight: 700;
 }
+
+.loading-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.4);
+  margin-top: 8px;
+}

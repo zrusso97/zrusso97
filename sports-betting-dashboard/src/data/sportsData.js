@@ -323,9 +323,9 @@ function generateAnalysisFactors(game, spread, overUnder) {
 }
 
 // Main export: fetch and process all today's events
-export async function fetchTodaysEvents(oddsApiKey) {
+export async function fetchTodaysEvents(oddsApiKey, onStatus) {
   // Fetch ESPN games
-  const espnGames = await fetchESPNGames()
+  const espnGames = await fetchESPNGames(onStatus)
 
   // Fetch odds if API key is available
   let oddsMap = {}

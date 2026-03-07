@@ -10,7 +10,8 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [showAllocations, setShowAllocations] = useState(false)
-  const [dataSource, setDataSource] = useState('') // Track where data came from
+  const [dataSource, setDataSource] = useState('')
+  const [loadingStatus, setLoadingStatus] = useState('')
 
   // Load today's real events on mount
   useEffect(() => {
@@ -20,20 +21,24 @@ function App() {
   async function loadEvents() {
     setLoading(true)
     setError(null)
+    setLoadingStatus('Connecting to sports APIs...')
     try {
       const oddsApiKey = import.meta.env.VITE_ODDS_API_KEY || ''
-      const dailyEvents = await fetchTodaysEvents(oddsApiKey)
+      const dailyEvents = await fetchTodaysEvents(oddsApiKey, (status) => {
+        setLoadingStatus(status)
+      })
       setEvents(dailyEvents)
       setDataSource(oddsApiKey ? 'ESPN + The Odds API' : 'ESPN')
 
       if (dailyEvents.length === 0) {
-        setError('No games scheduled for today. Check back later or try refreshing.')
+        setError('No games scheduled for today across any sport. This can happen on light schedule days. Try refreshing later.')
       }
     } catch (err) {
       console.error('Failed to fetch events:', err)
-      setError(`Failed to load today's events: ${err.message}. Open browser console for details.`)
+      setError(`Failed to load events: ${err.message}`)
     } finally {
       setLoading(false)
+      setLoadingStatus('')
     }
   }
 
@@ -278,6 +283,7 @@ function App() {
             <div className="loading-container">
               <div className="loading-spinner" />
               <div className="loading-text">Fetching today's live sporting events...</div>
+              {loadingStatus && <div className="loading-sub">{loadingStatus}</div>}
             </div>
           ) : error && events.length === 0 ? (
             <div className="empty-state">
