@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import './App.css'
-import { generateDailyEvents, calculateAllocations, SPORT_ICONS, RISK_COLORS } from './data/sportsData'
+import { fetchTodaysEvents, calculateAllocations, SPORT_ICONS, RISK_COLORS } from './data/sportsData'
 
 function App() {
   const [budget, setBudget] = useState('')
@@ -8,19 +8,34 @@ function App() {
   const [sportFilter, setSportFilter] = useState('All')
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [showAllocations, setShowAllocations] = useState(false)
+  const [dataSource, setDataSource] = useState('') // Track where data came from
 
-  // Load today's events on mount
+  // Load today's real events on mount
   useEffect(() => {
-    setLoading(true)
-    // Simulate AI analysis delay
-    const timer = setTimeout(() => {
-      const dailyEvents = generateDailyEvents()
-      setEvents(dailyEvents)
-      setLoading(false)
-    }, 1500)
-    return () => clearTimeout(timer)
+    loadEvents()
   }, [])
+
+  async function loadEvents() {
+    setLoading(true)
+    setError(null)
+    try {
+      const oddsApiKey = import.meta.env.VITE_ODDS_API_KEY || ''
+      const dailyEvents = await fetchTodaysEvents(oddsApiKey)
+      setEvents(dailyEvents)
+      setDataSource(oddsApiKey ? 'ESPN + The Odds API' : 'ESPN')
+
+      if (dailyEvents.length === 0) {
+        setError('No games scheduled for today. Check back later or try refreshing.')
+      }
+    } catch (err) {
+      console.error('Failed to fetch events:', err)
+      setError('Failed to load today\'s events. Please check your connection and try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // Calculate allocations when budget changes
   const allocationData = useMemo(() => {
@@ -87,13 +102,13 @@ function App() {
           <div className="logo-icon">B</div>
           <div className="logo-text">
             <h1>BetGenius AI</h1>
-            <span>Smart Sports Intelligence</span>
+            <span>Live Sports Intelligence</span>
           </div>
         </div>
         <div className="header-right">
           <div className="ai-status">
             <div className="ai-status-dot" />
-            AI Engine Active
+            {dataSource ? `Live Data: ${dataSource}` : 'Connecting...'}
           </div>
           <div className="date-display">{dateStr}</div>
         </div>
@@ -173,7 +188,7 @@ function App() {
             </div>
           </div>
 
-          <button className="generate-btn" onClick={handleGenerate}>
+          <button className="generate-btn" onClick={handleGenerate} disabled={loading}>
             Generate AI Recommendations
           </button>
 
@@ -240,24 +255,38 @@ function App() {
                 ({filteredEvents.length} events)
               </span>
             </div>
-            <div className="sport-filters">
-              {availableSports.map(sport => (
-                <button
-                  key={sport}
-                  className={`sport-filter ${sportFilter === sport ? 'active' : ''}`}
-                  onClick={() => setSportFilter(sport)}
-                >
-                  {sport !== 'All' && <span>{SPORT_ICONS[sport]}</span>}
-                  {sport}
-                </button>
-              ))}
+            <div className="events-actions">
+              <button className="refresh-btn" onClick={loadEvents} disabled={loading}>
+                {loading ? 'Refreshing...' : 'Refresh'}
+              </button>
+              <div className="sport-filters">
+                {availableSports.map(sport => (
+                  <button
+                    key={sport}
+                    className={`sport-filter ${sportFilter === sport ? 'active' : ''}`}
+                    onClick={() => setSportFilter(sport)}
+                  >
+                    {sport !== 'All' && <span>{SPORT_ICONS[sport]}</span>}
+                    {sport}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           {loading ? (
             <div className="loading-container">
               <div className="loading-spinner" />
-              <div className="loading-text">AI is analyzing today's sporting events...</div>
+              <div className="loading-text">Fetching today's live sporting events...</div>
+            </div>
+          ) : error && events.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-state-icon">📡</div>
+              <h3>No Events Available</h3>
+              <p>{error}</p>
+              <button className="retry-btn" onClick={loadEvents}>
+                Try Again
+              </button>
             </div>
           ) : filteredEvents.length === 0 ? (
             <div className="empty-state">
@@ -280,19 +309,35 @@ function App() {
                       <span>{SPORT_ICONS[event.sport]}</span>
                       {event.sport}
                     </div>
-                    <div className="event-time">{event.time} ET</div>
+                    <div className="event-meta">
+                      <div className="event-time">{event.time} ET</div>
+                      {event.broadcast && (
+                        <div className="event-broadcast">{event.broadcast}</div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Matchup */}
                   <div className="event-matchup">
                     <div className={`team-name ${event.aiPick === event.awayTeam ? 'picked' : ''}`}>
-                      {event.awayTeam}
+                      <span className="team-label">{event.awayTeam}</span>
+                      {event.awayRecord && (
+                        <span className="team-record">{event.awayRecord}</span>
+                      )}
                     </div>
                     <div className="vs">VS</div>
                     <div className={`team-name ${event.aiPick === event.homeTeam ? 'picked' : ''}`}>
-                      {event.homeTeam}
+                      <span className="team-label">{event.homeTeam}</span>
+                      {event.homeRecord && (
+                        <span className="team-record">{event.homeRecord}</span>
+                      )}
                     </div>
                   </div>
+
+                  {/* Venue */}
+                  {event.venue && (
+                    <div className="event-venue">{event.venue}</div>
+                  )}
 
                   {/* Details */}
                   <div className="event-details">
@@ -376,11 +421,11 @@ function App() {
         lineHeight: '1.8'
       }}>
         <div style={{ marginBottom: 8, fontWeight: 600 }}>
-          BetGenius AI - Powered by Advanced Sports Analytics
+          BetGenius AI - Powered by Live Sports Data & Advanced Analytics
         </div>
         <div>
-          For entertainment and educational purposes only. AI predictions are based on statistical models
-          and historical data. Always gamble responsibly. Past performance does not guarantee future results.
+          For entertainment and educational purposes only. AI predictions are based on real-time odds,
+          statistical models, and market analysis. Always gamble responsibly. Past performance does not guarantee future results.
         </div>
       </footer>
     </div>
